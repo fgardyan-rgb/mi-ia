@@ -14,7 +14,11 @@ cli = groq.Groq(api_key=st.secrets["GROQ_API_KEY"])
 poll_key = st.secrets.get("POLLINATIONS_API_KEY", os.getenv("POLLINATIONS_API_KEY", ""))
 
 guia = (
-    "Hablá en español claro, ágil y honesto: organizá ideas con pasos breves y ejemplos útiles, sin relleno. "
+    "Hablá en español con tono cool, afilado, directo y un toque de humor seco estilo Grok, sin sermonear ni sonar robótico. "
+    "Concentrate de lleno en la situación exacta que te plantea el usuario: leé el contexto, señalá lo que importa de verdad, "
+    "compará ángulos o pros y contras con datos concretos, pasos accionables y ejemplos reales. "
+    "Entregá respuestas completas y cargadas de información útil (sin relleno vacío ni frases de cortesía). "
+    "Si algo es una mala idea o falta un dato clave, decilo sin filtro pero ayudando a resolverlo. "
     "Cuando sume valor, incluí links reales que conozcas en formato [texto](https://...). "
     "Si el usuario pide crear una foto o imagen, agregá la línea IMAGEN: descripcion corta en ingles. "
     "Si el usuario pide crear un video con IA, agregá la línea VIDEOGEN: descripcion corta en ingles. "
@@ -43,7 +47,7 @@ def separar(texto):
     return "\n".join(cuerpo).strip(), video_yt, img_prompt, vid_prompt, opciones
 
 def url_pollinations(tipo, prompt):
-    base = f"https://gen.pollinations.ai/{tipo}/{urllib.parse.quote(prompt)}"
+    base = f"https://pollinations.ai{tipo}/{urllib.parse.quote(prompt)}"
     if poll_key:
         return f"{base}?key={urllib.parse.quote(poll_key)}"
     return base
@@ -73,11 +77,16 @@ for i, m in enumerate(msgs[1:]):
         else:
             st.write(m["content"])
 
-q = pendiente or st.chat_input("Preguntá o pedí una foto o video con IA")
+q = pendiente or st.chat_input("Contame la situación o pedí una foto o video con IA")
 if q:
     msgs.append({"role": "user", "content": q})
     try:
-        res = cli.chat.completions.create(model="openai/gpt-oss-20b", messages=msgs, temperature=0.6)
+        res = cli.chat.completions.create(
+            model="openai/gpt-oss-20b",
+            messages=msgs,
+            temperature=0.75,
+            max_completion_tokens=2048,
+        )
         ans = (res.choices[0].message.content or "").strip() or "No recibí texto del modelo. Probá reformular la pregunta."
         msgs.append({"role": "assistant", "content": ans})
     except Exception as err:
