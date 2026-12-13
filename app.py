@@ -93,4 +93,12 @@ if q:
         msgs.pop()
         st.error(f"No se pudo responder ahora ({type(err).__name__}): {err}")
     else:
-        st.rerun()
+        st.rerun()       
+import os, re, urllib.parse as u, streamlit as st, streamlit.components.v1 as v, groq
+sdk, pk = groq.Groq(api_key=st.secrets["GROQ_API_KEY"]), st.secrets.get("POLLINATIONS_API_KEY", "")
+os.path.exists("foto.png") and st.image("foto.png", width=90)
+log = st.session_state.setdefault("log", [{"role": "system", "content": "Contestá en el idioma del mensaje con tono agudo. Juegos: bloque html único; fotos: IMAGEN: prompt inglés; videos: VIDEOGEN: prompt inglés; cerrá con VIDEO: tema y OPCIONES: a | b | c."}])
+for n, item in enumerate(log[1:]): st.chat_message(item["role"]).markdown(f"<span style='color:red'>{item.get('content','')}</span>" if item["role"] == "assistant" else item.get("content", ""), unsafe_allow_html=True)
+if ask := st.chat_input("Escribí tu mensaje"): log += [{"role": "user", "content": ask}, {"role": "assistant", "content": sdk.chat.completions.create(model="openai/gpt-oss-20b", messages=log + [{"role": "user", "content": ask}], temperature=0.75, max_completion_tokens=4096).choices[0].message.content or ""}]; st.rerun()
+    
+
