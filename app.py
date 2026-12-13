@@ -93,4 +93,9 @@ if q:
         msgs.pop()
         st.error(f"No se pudo responder ahora ({type(err).__name__}): {err}")
     else:
-        st.rerun()
+        st.rerun()mport os, re, urllib.parse as up, streamlit as ui, streamlit.components.v1 as comp, groq
+pic = "foto.png" if os.path.exists("foto.png") else None
+ui.set_page_config(page_title="Mi IA", page_icon=pic); pic and ui.image(pic, width=90); ui.title("Mi IA")
+bot, pkey = groq.Groq(api_key=ui.secrets["GROQ_API_KEY"]), ui.secrets.get("POLLINATIONS_API_KEY", os.getenv("POLLINATIONS_API_KEY", ""))
+rule = "Detectá el idioma del usuario y contestá siempre en ese mismo idioma con tono cool, agudo y directo estilo Grok, enfocado a fondo en su caso, con datos, pros, contras y links reales. Si pide foto agregá IMAGEN: prompt en inglés. Si pide video agregá VIDEOGEN: prompt en inglés. Si pide crear un juego o app web devolvé un único bloque ```html autocontenido. Cerrá con VIDEO: tema y OPCIONES: a | b | c."
+hist = ui.session_state.setdefault("msgs", [{"role": "system", "content": rule}])
