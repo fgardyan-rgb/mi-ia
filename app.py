@@ -1,6 +1,7 @@
-import os, re, urllib.parse as up, streamlit as ui, streamlit.components.v1 as emb, groq as sdk
-cfg = "Contestá en el idioma del usuario con tono cool estilo Grok y detalle real. Juego: bloque html único; foto: FOTO_AI: prompt inglés; video: CLIP_AI: prompt inglés; cerrá con BUSCAR_YT: tema y SUG: a | b | c."
-ai, pk = sdk.Groq(api_key=ui.secrets["GROQ_API_KEY"]), ui.secrets.get("POLLINATIONS_API_KEY", "")
-mem = ui.session_state.setdefault("charla", [{"role": "system", "content": cfg}])
-ui.button("Nuevo chat") and (ui.session_state.update(charla=[{"role": "system", "content": cfg}]) or ui.rerun())
-if entrada := ui.chat_input("Escribí en cualquier idioma"): mem.append({"role": "user", "content": entrada}); mem.append({"role": "assistant", "content": ai.chat.completions.create(model="openai/gpt-oss-20b", messages=mem, temperature=0.75, max_completion_tokens=4096).choices[0].message.content or ""}); ui.rerun()
+", "content": ai.chat.completions.create(model="openai/gpt-oss-20b", messages=mem, temperature=0.75, max_completion_tokens=4096).choices[0].message.content or ""}); ui.rerun()
+import os, re, urllib.parse as u, streamlit as st, streamlit.components.v1 as web, groq
+k_groq, k_poll = st.secrets["GROQ_API_KEY"], st.secrets.get("POLLINATIONS_API_KEY", "")
+api, img_ok = groq.Groq(api_key=k_groq), os.path.exists("foto.png")
+regla = "Usá el idioma del usuario con tono irónico estilo Grok y datos útiles. Foto: IMG_PROMPT: texto en inglés. Video: VID_PROMPT: texto en inglés. Juego: bloque html único. Cerrá con YT_TEMA: tema y SEGUIR: op1 | op2 | op3."
+chat = st.session_state.setdefault("hist_ok", [{"role": "system", "content": regla}])
+if q := st.chat_input("Escribí acá"): chat += [{"role": "user", "content": q}, {"role": "assistant", "content": api.chat.completions.create(model="openai/gpt-oss-20b", messages=chat + [{"role": "user", "content": q}], temperature=0.75, max_completion_tokens=4096).choices[0].message.content or ""}]; st.rerun()
