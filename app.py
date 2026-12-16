@@ -237,4 +237,4 @@ if pedido or foto_subida is not None:
             mensajes.pop()
             st.error(f"Ocurrió un problema ({type(err).__name__}): {err}")
         else:
-            st.rerun()  ahora has que alla una opcion para ver videos  creados en tiktok osea que alla un boton para entrar a un modo de ver videos
+            st.rerun() 
