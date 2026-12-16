@@ -5,15 +5,17 @@ import streamlit as st
 import streamlit.components.v1 as components
 import groq
 
-svg_bola_azul = (
-    '<svg xmlns="http://w3.org" viewBox="0 0 100 100">'
-    '<circle cx="50" cy="50" r="46" fill="#1e88e5"/>'
-    '<circle cx="34" cy="42" r="7" fill="#ffffff"/>'
-    '<circle cx="66" cy="42" r="7" fill="#ffffff"/>'
-    '<path d="M 28 59 Q 50 80 72 59" stroke="#ffffff" stroke-width="6" stroke-linecap="round" fill="none"/>'
-    '</svg>'
+svg_icono = (
+    '<svg xmlns="http://w3.org" viewBox="0 0 100 100" style="image-rendering:pixelated">'
+    '<circle cx="50" cy="50" r="46" fill="#eef442"/>'
+    '<ellipse cx="35" cy="41" rx="5" ry="9" fill="#141414"/>'
+    '<ellipse cx="65" cy="41" rx="5" ry="9" fill="#141414"/>'
+    '<path d="M 30 60 Q 50 79 70 60" stroke="#141414" stroke-width="5" stroke-linecap="round" fill="none"/>'
+    '<path d="M 26 57 Q 29 61 27 65" stroke="#141414" stroke-width="3.2" stroke-linecap="round" fill="none"/>'
+    '<path d="M 74 57 Q 71 61 73 65" stroke="#141414" stroke-width="3.2" stroke-linecap="round" fill="none"/>'
+    "</svg>"
 )
-icono_ia = "data:image/svg+xml;base64," + base64.b64encode(svg_bola_azul.encode("utf-8")).decode("utf-8")
+icono_ia = "data:image/svg+xml;base64," + base64.b64encode(svg_icono.encode("utf-8")).decode("utf-8")
 
 st.set_page_config(page_title="Mi IA", page_icon=icono_ia)
 st.title("Mi IA")
@@ -25,8 +27,19 @@ instrucciones = (
     "No uses sarcasmo, ironía ni tono estilo Grok. "
     "Ayudá con todo lo que te pidan de manera práctica y paso a paso. "
     "Cuando te pidan crear un videojuego o una app web interactiva, entregá un único bloque ```html completo y "
-    "autocontenido (con CSS y JavaScript adentro) listo para jugar en el navegador."
+    "autocontenido (con CSS y JavaScript adentro) listo para jugar en el navegador. "
+    "Al inicio de cada respuesta escribí exactamente una etiqueta entre estas cuatro: "
+    "[CARA:leve], [CARA:enorme], [CARA:seria] o [CARA:hueca]."
 )
+
+CARAS_VALIDAS = ("leve", "enorme", "seria", "hueca")
+NOMBRES_CARAS = {
+    "auto": "Automática (según la IA)",
+    "leve": "Sonrisa leve",
+    "enorme": "Sonrisa enorme",
+    "seria": "Cara seria",
+    "hueca": "Rostro amarillo parduzco",
+}
 
 if "chat_amable" not in st.session_state:
     st.session_state["chat_amable"] = [{"role": "system", "content": instrucciones}]
@@ -34,53 +47,144 @@ if "ultimo_audio" not in st.session_state:
     st.session_state["ultimo_audio"] = None
 if "hablar_pendiente" not in st.session_state:
     st.session_state["hablar_pendiente"] = ""
+if "cara_actual" not in st.session_state:
+    st.session_state["cara_actual"] = "leve"
 
-def mostrar_cara_azul(texto=None):
+def separar_cara(texto):
+    bruto = str(texto or "")
+    hallada = re.match(r"^\s*\[CARA:\s*(leve|enorme|seria|hueca)\s*\]\s*", bruto, flags=re.I)
+    if hallada:
+        return hallada.group(1).lower(), bruto[hallada.end():].strip()
+    return "leve", bruto.strip()
+
+def mostrar_cara(texto=None, modo="leve"):
+    cara_elegida = modo if modo in CARAS_VALIDAS else "leve"
     texto_js = json.dumps(texto) if texto else "null"
+    modo_js = json.dumps(cara_elegida)
     partes = [
-        '<div style="display:flex;justify-content:center;align-items:center;height:108px;">',
-        '<svg id="cara" width="96" height="96" viewBox="0 0 100 100">',
-        "<defs>",
-        '<radialGradient id="brilloAzul" cx="35%" cy="30%" r="70%">',
-        '<stop offset="0%" stop-color="#64b5f6"/>',
-        '<stop offset="55%" stop-color="#1e88e5"/>',
-        '<stop offset="100%" stop-color="#0d47a1"/>',
-        "</radialGradient>",
-        "</defs>",
-        '<circle cx="50" cy="50" r="46" fill="url(#brilloAzul)"/>',
-        '<circle cx="34" cy="42" r="7" fill="#ffffff"/>',
-        '<circle cx="66" cy="42" r="7" fill="#ffffff"/>',
-        '<path id="sonrisa" d="M 28 59 Q 50 80 72 59" stroke="#ffffff" stroke-width="6" stroke-linecap="round" fill="none"/>',
-        '<ellipse id="boca" cx="50" cy="66" rx="14" ry="4" fill="#ffffff" opacity="0"/>',
-        "</svg>",
+        '<div style="display:flex;justify-content:center;align-items:center;height:132px;">',
+        '<canvas id="lienzoCara" width="44" height="44" style="width:120px;height:120px;image-rendering:pixelated;image-rendering:crisp-edges;border-radius:50%;"></canvas>',
         "</div>",
-        "<style>#cara.hablando{filter:drop-shadow(0 0 12px #42a5f5);}</style>",
         "<script>",
         "(function () {",
         "  const frase = " + texto_js + ";",
-        "  if (!frase) return;",
-        '  const cara = document.getElementById("cara");',
-        '  const sonrisa = document.getElementById("sonrisa");',
-        '  const boca = document.getElementById("boca");',
+        "  const modo = " + modo_js + ";",
+        '  const canvas = document.getElementById("lienzoCara");',
+        '  const ctx = canvas.getContext("2d");',
+        "  ctx.imageSmoothingEnabled = false;",
+        "  let hablando = false;",
+        "  let faseBoca = 0;",
         "  let reloj = null;",
+        "  function dibujar() {",
+        "    ctx.clearRect(0, 0, 44, 44);",
+        "    const esHueca = modo === 'hueca';",
+        "    const g = ctx.createRadialGradient(16, 14, 3, 22, 22, 22);",
+        "    if (esHueca) {",
+        "      g.addColorStop(0, '#c6ae53');",
+        "      g.addColorStop(0.6, '#9c8438');",
+        "      g.addColorStop(1, '#58481d');",
+        "    } else {",
+        "      g.addColorStop(0, '#f9ff78');",
+        "      g.addColorStop(0.65, '#ecf238');",
+        "      g.addColorStop(1, '#c9cf1f');",
+        "    }",
+        "    ctx.fillStyle = g;",
+        "    ctx.beginPath();",
+        "    ctx.arc(22, 22, 21, 0, Math.PI * 2);",
+        "    ctx.fill();",
+        "    if (esHueca) {",
+        "      ctx.fillStyle = 'rgba(72,56,18,0.32)';",
+        "      ctx.fillRect(10, 12, 9, 10);",
+        "      ctx.fillRect(25, 12, 9, 10);",
+        "      ctx.fillRect(11, 22, 2, 7);",
+        "      ctx.fillRect(31, 22, 2, 7);",
+        "      ctx.fillStyle = '#090909';",
+        "      ctx.beginPath();",
+        "      ctx.ellipse(14.5, 16.5, 3.6, 4.9, 0, 0, Math.PI * 2);",
+        "      ctx.ellipse(29.5, 16.5, 3.6, 4.9, 0, 0, Math.PI * 2);",
+        "      ctx.fill();",
+        "      ctx.fillStyle = '#3b2e10';",
+        "      ctx.fillRect(21, 19, 2, 4);",
+        "      const altoBoca = hablando ? (faseBoca ? 9 : 6) : 7;",
+        "      ctx.fillStyle = '#2a0d0d';",
+        "      ctx.fillRect(11, 26, 22, altoBoca);",
+        "      ctx.fillStyle = '#dfd9c3';",
+        "      for (let x = 12; x <= 30; x += 3) {",
+        "        ctx.fillRect(x, 26, 2, 3);",
+        "        ctx.fillRect(x, 26 + altoBoca - 2, 2, 2);",
+        "      }",
+        "      ctx.strokeStyle = '#4a3812';",
+        "      ctx.lineWidth = 1;",
+        "      ctx.strokeRect(10.5, 25.5, 23, altoBoca + 1);",
+        "    } else {",
+        "      ctx.fillStyle = '#121212';",
+        "      ctx.beginPath();",
+        "      ctx.ellipse(15, 17, 2.3, 4.1, 0, 0, Math.PI * 2);",
+        "      ctx.ellipse(29, 17, 2.3, 4.1, 0, 0, Math.PI * 2);",
+        "      ctx.fill();",
+        "      ctx.strokeStyle = '#121212';",
+        "      ctx.lineWidth = 2;",
+        "      ctx.lineCap = 'round';",
+        "      if (hablando && faseBoca) {",
+        "        ctx.fillStyle = '#121212';",
+        "        ctx.beginPath();",
+        "        ctx.ellipse(22, 29, 5.5, 3.8, 0, 0, Math.PI * 2);",
+        "        ctx.fill();",
+        "      } else if (modo === 'seria') {",
+        "        ctx.beginPath();",
+        "        ctx.moveTo(14, 29);",
+        "        ctx.lineTo(30, 29);",
+        "        ctx.stroke();",
+        "      } else if (modo === 'enorme') {",
+        "        ctx.beginPath();",
+        "        ctx.moveTo(10, 24);",
+        "        ctx.quadraticCurveTo(22, 39, 34, 24);",
+        "        ctx.stroke();",
+        "        ctx.lineWidth = 1.4;",
+        "        ctx.beginPath();",
+        "        ctx.moveTo(9, 22);",
+        "        ctx.lineTo(11, 26);",
+        "        ctx.moveTo(35, 22);",
+        "        ctx.lineTo(33, 26);",
+        "        ctx.stroke();",
+        "      } else {",
+        "        ctx.beginPath();",
+        "        ctx.moveTo(13, 26);",
+        "        ctx.quadraticCurveTo(22, 34, 31, 26);",
+        "        ctx.stroke();",
+        "        ctx.lineWidth = 1.3;",
+        "        ctx.beginPath();",
+        "        ctx.moveTo(11.5, 24.5);",
+        "        ctx.lineTo(13, 27.5);",
+        "        ctx.moveTo(32.5, 24.5);",
+        "        ctx.lineTo(31, 27.5);",
+        "        ctx.stroke();",
+        "      }",
+        "    }",
+        "    for (let y = 0; y < 44; y += 2) {",
+        "      for (let x = 0; x < 44; x += 2) {",
+        "        const v = ((x * 37 + y * 17) % 11) - 5;",
+        "        ctx.fillStyle = v > 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.045)';",
+        "        ctx.fillRect(x, y, 2, 2);",
+        "      }",
+        "    }",
+        "  }",
+        "  dibujar();",
+        "  if (!frase) return;",
         "  function prender() {",
-        '    cara.classList.add("hablando");',
-        '    sonrisa.setAttribute("opacity", "0");',
-        '    boca.setAttribute("opacity", "1");',
+        "    hablando = true;",
         "    if (!reloj) {",
-        "      let abierta = false;",
-        "      reloj = setInterval(() => {",
-        "        abierta = !abierta;",
-        '        boca.setAttribute("ry", abierta ? "13" : "3");',
-        '        boca.setAttribute("rx", abierta ? "11" : "14");',
-        "      }, 150);",
+        "      reloj = setInterval(function () {",
+        "        faseBoca = faseBoca ? 0 : 1;",
+        "        dibujar();",
+        "      }, 145);",
         "    }",
         "  }",
         "  function apagar() {",
-        '    cara.classList.remove("hablando");',
+        "    hablando = false;",
+        "    faseBoca = 0;",
         "    if (reloj) { clearInterval(reloj); reloj = null; }",
-        '    boca.setAttribute("opacity", "0");',
-        '    sonrisa.setAttribute("opacity", "1");',
+        "    dibujar();",
         "  }",
         "  try {",
         "    const s = window.parent.speechSynthesis || window.speechSynthesis;",
@@ -99,10 +203,11 @@ def mostrar_cara_azul(texto=None):
         "})();",
         "</script>",
     ]
-    components.html("\n".join(partes), height=112)
+    components.html("\n".join(partes), height=136)
 
 def limpiar_para_voz(texto):
-    limpio = re.sub(r"```.*?```", "Te dejé el código listo en pantalla.", texto, flags=re.S)
+    _, sin_etiqueta = separar_cara(texto)
+    limpio = re.sub(r"```.*?```", "Te dejé el código listo en pantalla.", sin_etiqueta, flags=re.S)
     limpio = re.sub(r"[#*_`>]", "", limpio).strip()
     return limpio[:1200]
 
@@ -112,9 +217,16 @@ with col_reset:
         st.session_state["chat_amable"] = [{"role": "system", "content": instrucciones}]
         st.session_state["ultimo_audio"] = None
         st.session_state["hablar_pendiente"] = ""
+        st.session_state["cara_actual"] = "leve"
         st.rerun()
 with col_live:
     modo_live = st.toggle("Modo Live (la IA habla)", value=True)
+
+selector_cara = st.selectbox(
+    "Expresión de la esfera",
+    options=list(NOMBRES_CARAS.keys()),
+    format_func=lambda k: NOMBRES_CARAS[k],
+)
 
 texto_para_hablar = None
 if st.session_state["hablar_pendiente"]:
@@ -133,96 +245,3 @@ for idx, m in enumerate(mensajes[1:]):
             for parte in contenido:
                 if parte.get("type") == "text":
                     st.write(parte["text"])
-                elif parte.get("type") == "image_url":
-                    st.image(parte["image_url"]["url"], width=260)
-        elif m["role"] == "assistant":
-            texto = str(contenido or "")
-            juego = re.search(r"```html\s*(.*?)```", texto, re.S)
-            if juego:
-                codigo_html = juego.group(1).strip()
-                texto_sin_codigo = re.sub(r"```html\s*.*?```", "", texto, flags=re.S).strip()
-                if texto_sin_codigo:
-                    st.write(texto_sin_codigo)
-                components.html(codigo_html, height=460, scrolling=True)
-                st.download_button(
-                    "Descargar juego (.html)",
-                    data=codigo_html,
-                    file_name="juego.html",
-                    mime="text/html",
-                    key=f"descargar_{idx}",
-                )
-            else:
-                st.write(texto)
-            if st.button("Escuchar", key=f"voz_{idx}"):
-                texto_para_hablar = limpiar_para_voz(texto)
-        else:
-            st.write(str(contenido or ""))
-
-mostrar_cara_azul(texto_para_hablar)
-
-if modo_live:
-    st.caption("Modo Live activo: grabá tu voz, tocá detener y te contesta hablando.")
-    audio = st.audio_input("Hablar en Live", key="live_mic")
-    foto_subida = st.file_uploader("Mandar una foto", type=["png", "jpg", "jpeg", "webp"])
-else:
-    col_voz, col_foto = st.columns(2)
-    with col_voz:
-        audio = st.audio_input("Grabar mensaje de voz")
-    with col_foto:
-        foto_subida = st.file_uploader("Mandar una foto", type=["png", "jpg", "jpeg", "webp"])
-
-texto_escrito = st.chat_input("Escribí tu mensaje o pedí un videojuego")
-pedido = texto_escrito
-
-if not pedido and audio is not None:
-    audio_bytes = audio.getvalue()
-    if audio_bytes != st.session_state["ultimo_audio"]:
-        st.session_state["ultimo_audio"] = audio_bytes
-        try:
-            transcripcion = cli.audio.transcriptions.create(
-                file=(audio.name or "voz.wav", audio_bytes),
-                model="whisper-large-v3-turbo",
-            )
-            pedido = (transcripcion.text or "").strip()
-        except Exception as err:
-            st.error(f"No se pudo leer el audio ({type(err).__name__}): {err}")
-
-if pedido or foto_subida is not None:
-    if foto_subida is not None and (pedido or texto_escrito is not None):
-        mime = foto_subida.type or "image/jpeg"
-        b64 = base64.b64encode(foto_subida.getvalue()).decode("utf-8")
-        data_url = f"data:{mime};base64,{b64}"
-        texto_foto = pedido or "Describí esta foto y ayudame con lo que se ve."
-        mensajes.append(
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": texto_foto},
-                    {"type": "image_url", "image_url": {"url": data_url}},
-                ],
-            }
-        )
-        modelo = "qwen/qwen3.8-27b"
-    elif pedido:
-        mensajes.append({"role": "user", "content": pedido})
-        modelo = "openai/gpt-oss-20b"
-    else:
-        modelo = None
-
-    if modelo:
-        try:
-            res = cli.chat.completions.create(
-                model=modelo,
-                messages=mensajes,
-                temperature=0.6,
-                max_completion_tokens=4096,
-            )
-            respuesta = (res.choices[0].message.content or "").strip() or "No recibí respuesta. Probá de nuevo."
-            mensajes.append({"role": "assistant", "content": respuesta})
-            if modo_live:
-                st.session_state["hablar_pendiente"] = respuesta
-        except Exception as err:
-            mensajes.pop()
-            st.error(f"Ocurrió un problema ({type(err).__name__}): {err}")
-        else:
-            st.rerun()
