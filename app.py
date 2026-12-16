@@ -1,11 +1,13 @@
 import base64
+import json
 import re
 import streamlit as st
 import streamlit.components.v1 as components
 import groq
 
-st.set_page_config(page_title="Mi IA")
-st.title("Mi IA")
+icono_ia = "🤖"
+st.set_page_config(page_title="Mi IA", page_icon=icono_ia)
+st.title(f"{icono_ia} Mi IA")
 
 cli = groq.Groq(api_key=st.secrets["GROQ_API_KEY"])
 
@@ -21,17 +23,53 @@ if "chat_amable" not in st.session_state:
     st.session_state["chat_amable"] = [{"role": "system", "content": instrucciones}]
 if "ultimo_audio" not in st.session_state:
     st.session_state["ultimo_audio"] = None
+if "hablar_pendiente" not in st.session_state:
+    st.session_state["hablar_pendiente"] = ""
 
-if st.button("Reiniciar chat"):
-    st.session_state["chat_amable"] = [{"role": "system", "content": instrucciones}]
-    st.session_state["ultimo_audio"] = None
-    st.rerun()
+def hablar_en_navegador(texto):
+    limpio = re.sub(r"```.*?```", "Te dejé el código listo en pantalla.", texto, flags=re.S)
+    limpio = re.sub(r"[#*_`>]", "", limpio).strip()
+    if not limpio:
+        return
+    texto_js = json.dumps(limpio[:1200])
+    components.html(
+        f"""
+        <script>
+        try {{
+          const s = window.parent.speechSynthesis || window.speechSynthesis;
+          s.cancel();
+          const u = new SpeechSynthesisUtterance({texto_js});
+          u.lang = "es-AR";
+          u.rate = 1.0;
+          s.speak(u);
+        }} catch (e) {{}}
+        </script>
+        """,
+        height=0,
+    )
+
+col_reset, col_live = st.columns(2)
+with col_reset:
+    if st.button("Reiniciar chat"):
+        st.session_state["chat_amable"] = [{"role": "system", "content": instrucciones}]
+        st.session_state["ultimo_audio"] = None
+        st.session_state["hablar_pendiente"] = ""
+        st.rerun()
+with col_live:
+    modo_live = st.toggle("Modo Live (la IA habla)", value=True)
+
+if st.session_state["hablar_pendiente"]:
+    pendiente = st.session_state["hablar_pendiente"]
+    st.session_state["hablar_pendiente"] = ""
+    if modo_live:
+        hablar_en_navegador(pendiente)
 
 mensajes = st.session_state["chat_amable"]
 
 for idx, m in enumerate(mensajes[1:]):
     contenido = m.get("content")
-    with st.chat_message(m["role"]):
+    avatar = icono_ia if m["role"] == "assistant" else None
+    with st.chat_message(m["role"], avatar=avatar):
         if isinstance(contenido, list):
             for parte in contenido:
                 if parte.get("type") == "text":
@@ -56,14 +94,21 @@ for idx, m in enumerate(mensajes[1:]):
                 )
             else:
                 st.write(texto)
+            if st.button("Escuchar", key=f"voz_{idx}"):
+                hablar_en_navegador(texto)
         else:
             st.write(str(contenido or ""))
 
-col_voz, col_foto = st.columns(2)
-with col_voz:
-    audio = st.audio_input("Grabar mensaje de voz")
-with col_foto:
+if modo_live:
+    st.caption("Modo Live activo: grabá tu voz, tocá detener y te contesta hablando.")
+    audio = st.audio_input("Hablar en Live", key="live_mic")
     foto_subida = st.file_uploader("Mandar una foto", type=["png", "jpg", "jpeg", "webp"])
+else:
+    col_voz, col_foto = st.columns(2)
+    with col_voz:
+        audio = st.audio_input("Grabar mensaje de voz")
+    with col_foto:
+        foto_subida = st.file_uploader("Mandar una foto", type=["png", "jpg", "jpeg", "webp"])
 
 texto_escrito = st.chat_input("Escribí tu mensaje o pedí un videojuego")
 pedido = texto_escrito
@@ -113,6 +158,8 @@ if pedido or foto_subida is not None:
             )
             respuesta = (res.choices[0].message.content or "").strip() or "No recibí respuesta. Probá de nuevo."
             mensajes.append({"role": "assistant", "content": respuesta})
+            if modo_live:
+                st.session_state["hablar_pendiente"] = respuesta
         except Exception as err:
             mensajes.pop()
             st.error(f"Ocurrió un problema ({type(err).__name__}): {err}")
