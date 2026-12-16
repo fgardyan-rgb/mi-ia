@@ -5,9 +5,18 @@ import streamlit as st
 import streamlit.components.v1 as components
 import groq
 
-icono_ia = "🤖"
+svg_bola_azul = (
+    '<svg xmlns="http://w3.org" viewBox="0 0 100 100">'
+    '<circle cx="50" cy="50" r="46" fill="#1e88e5"/>'
+    '<circle cx="34" cy="42" r="7" fill="#ffffff"/>'
+    '<circle cx="66" cy="42" r="7" fill="#ffffff"/>'
+    '<ellipse cx="50" cy="66" rx="14" ry="5" fill="#ffffff"/>'
+    '</svg>'
+)
+icono_ia = "data:image/svg+xml;base64," + base64.b64encode(svg_bola_azul.encode("utf-8")).decode("utf-8")
+
 st.set_page_config(page_title="Mi IA", page_icon=icono_ia)
-st.title(f"{icono_ia} Mi IA")
+st.title("Mi IA")
 
 cli = groq.Groq(api_key=st.secrets["GROQ_API_KEY"])
 
@@ -26,27 +35,88 @@ if "ultimo_audio" not in st.session_state:
 if "hablar_pendiente" not in st.session_state:
     st.session_state["hablar_pendiente"] = ""
 
-def hablar_en_navegador(texto):
-    limpio = re.sub(r"```.*?```", "Te dejé el código listo en pantalla.", texto, flags=re.S)
-    limpio = re.sub(r"[#*_`>]", "", limpio).strip()
-    if not limpio:
-        return
-    texto_js = json.dumps(limpio[:1200])
+def mostrar_cara_azul(texto=None):
+    texto_js = json.dumps(texto) if texto else "null"
     components.html(
         f"""
+        <div style="display:flex;justify-content:center;align-items:center;height:108px;">
+          <svg id="cara" width="96" height="96" viewBox="0 0 100 100">
+            <defs>
+              <radialGradient id="brilloAzul" cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stop-color="#64b5f6"/>
+                <stop offset="55%" stop-color="#1e88e5"/>
+                <stop offset="100%" stop-color="#0d47a1"/>
+              </radialGradient>
+            </defs>
+            <circle cx="50" cy="50" r="46" fill="url(#brilloAzul)"/>
+            <circle cx="34" cy="42" r="7" fill="#ffffff"/>
+            <circle cx="66" cy="42" r="7" fill="#ffffff"/>
+            <ellipse id="boca" cx="50" cy="66" rx="14" ry="4" fill="#ffffff"/>
+          </svg>
+        </div>
+        <style>
+          #cara.hablando {{
+            filter: drop-shadow(0 0 12px #42a5f5);
+          }}
+          #cara.hablando #boca {{
+            animation: moverBoca 0.16s ease-in-out infinite alternate;
+          }}
+          @keyframes moverBoca {{
+            0% {{ ry: 3px; rx: 14px; }}
+            100% {{ ry: 13px; rx: 11px; }}
+          }}
+        </style>
         <script>
-        try {{
-          const s = window.parent.speechSynthesis || window.speechSynthesis;
-          s.cancel();
-          const u = new SpeechSynthesisUtterance({texto_js});
-          u.lang = "es-AR";
-          u.rate = 1.0;
-          s.speak(u);
-        }} catch (e) {{}}
+        (function () {{
+          const frase = {texto_js};
+          if (!frase) return;
+          const cara = document.getElementById("cara");
+          const boca = document.getElementById("boca");
+          let reloj = null;
+          function prender() {{
+            cara.classList.add("hablando");
+            if (!reloj) {{
+              let abierta = false;
+              reloj = setInterval(() => {{
+                abierta = !abierta;
+                boca.setAttribute("ry", abierta ? "13" : "3");
+                boca.setAttribute("rx", abierta ? "11" : "14");
+              }}, 150);
+            }}
+          }}
+          function apagar() {{
+            cara.classList.remove("hablando");
+            if (reloj) {{
+              clearInterval(reloj);
+              reloj = null;
+            }}
+            boca.setAttribute("ry", "4");
+            boca.setAttribute("rx", "14");
+          }}
+          try {{
+            const s = window.parent.speechSynthesis || window.speechSynthesis;
+            s.cancel();
+            const u = new SpeechSynthesisUtterance(frase);
+            u.lang = "es-AR";
+            u.rate = 1.0;
+            u.onstart = prender;
+            u.onboundary = prender;
+            u.onend = apagar;
+            u.onerror = apagar;
+            s.speak(u);
+          }} catch (e) {{
+            apagar();
+          }}
+        }})();
         </script>
         """,
-        height=0,
+        height=112,
     )
+
+def limpiar_para_voz(texto):
+    limpio = re.sub(r"```.*?```", "Te dejé el código listo en pantalla.", texto, flags=re.S)
+    limpio = re.sub(r"[#*_`>]", "", limpio).strip()
+    return limpio[:1200]
 
 col_reset, col_live = st.columns(2)
 with col_reset:
@@ -58,11 +128,12 @@ with col_reset:
 with col_live:
     modo_live = st.toggle("Modo Live (la IA habla)", value=True)
 
+texto_para_hablar = None
 if st.session_state["hablar_pendiente"]:
     pendiente = st.session_state["hablar_pendiente"]
     st.session_state["hablar_pendiente"] = ""
     if modo_live:
-        hablar_en_navegador(pendiente)
+        texto_para_hablar = limpiar_para_voz(pendiente)
 
 mensajes = st.session_state["chat_amable"]
 
@@ -95,9 +166,11 @@ for idx, m in enumerate(mensajes[1:]):
             else:
                 st.write(texto)
             if st.button("Escuchar", key=f"voz_{idx}"):
-                hablar_en_navegador(texto)
+                texto_para_hablar = limpiar_para_voz(texto)
         else:
             st.write(str(contenido or ""))
+
+mostrar_cara_azul(texto_para_hablar)
 
 if modo_live:
     st.caption("Modo Live activo: grabá tu voz, tocá detener y te contesta hablando.")
@@ -165,10 +238,3 @@ if pedido or foto_subida is not None:
             st.error(f"Ocurrió un problema ({type(err).__name__}): {err}")
         else:
             st.rerun()
-
-import streamlit as st, streamlit.components.v1 as comp, groq
-orb_html = '<div id="orb" style="width:44px;height:44px;border-radius:50%;background:#1e88e5"></div><style>.talk{animation:p .7s infinite alternate}@keyframes p{to{transform:scale(1.25);box-shadow:0 0 18px #42a5f5}}</style>'
-def decir(txt):
-    comp.html(f"{orb_html}<script>const o=document.getElementById('orb'),s=window.parent.speechSynthesis;s.cancel();const u=new SpeechSynthesisUtterance({txt!r});u.lang='es-AR';u.onstart=()=>o.classList.add('talk');u.onend=()=>o.classList.remove('talk');s.speak(u)</script>", height=68)
-comp.html(orb_html, height=64)
-st.title("Mi IA")
