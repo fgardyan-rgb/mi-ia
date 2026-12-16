@@ -5,15 +5,15 @@ import streamlit as st
 import streamlit.components.v1 as components
 import groq
 
-svg_bola_azul = (
+svg_verity = (
     '<svg xmlns="http://w3.org" viewBox="0 0 100 100">'
     '<circle cx="50" cy="50" r="46" fill="#1e88e5"/>'
-    '<circle cx="34" cy="42" r="7" fill="#ffffff"/>'
-    '<circle cx="66" cy="42" r="7" fill="#ffffff"/>'
-    '<ellipse cx="50" cy="66" rx="14" ry="5" fill="#ffffff"/>'
-    '</svg>'
+    '<ellipse cx="35" cy="40" rx="6" ry="11" fill="#ffffff"/>'
+    '<ellipse cx="65" cy="40" rx="6" ry="11" fill="#ffffff"/>'
+    '<path d="M 26 58 Q 50 84 74 58" stroke="#ffffff" stroke-width="6" stroke-linecap="round" fill="none"/>'
+    "</svg>"
 )
-icono_ia = "data:image/svg+xml;base64," + base64.b64encode(svg_bola_azul.encode("utf-8")).decode("utf-8")
+icono_ia = "data:image/svg+xml;base64," + base64.b64encode(svg_verity.encode("utf-8")).decode("utf-8")
 
 st.set_page_config(page_title="Mi IA", page_icon=icono_ia)
 st.title("Mi IA")
@@ -25,8 +25,12 @@ instrucciones = (
     "No uses sarcasmo, ironía ni tono estilo Grok. "
     "Ayudá con todo lo que te pidan de manera práctica y paso a paso. "
     "Cuando te pidan crear un videojuego o una app web interactiva, entregá un único bloque ```html completo y "
-    "autocontenido (con CSS y JavaScript adentro) listo para jugar en el navegador."
+    "autocontenido (con CSS y JavaScript adentro) listo para jugar en el navegador. "
+    "Al inicio de cada respuesta escribí exactamente una etiqueta entre estas cinco: "
+    "[EMOCION:feliz], [EMOCION:pensando], [EMOCION:sorprendida], [EMOCION:triste] o [EMOCION:enojada]."
 )
+
+EMOCIONES = ("feliz", "pensando", "sorprendida", "triste", "enojada")
 
 if "chat_amable" not in st.session_state:
     st.session_state["chat_amable"] = [{"role": "system", "content": instrucciones}]
@@ -34,89 +38,124 @@ if "ultimo_audio" not in st.session_state:
     st.session_state["ultimo_audio"] = None
 if "hablar_pendiente" not in st.session_state:
     st.session_state["hablar_pendiente"] = ""
+if "emocion_actual" not in st.session_state:
+    st.session_state["emocion_actual"] = "feliz"
 
-def mostrar_cara_azul(texto=None):
-    texto_js = json.dumps(texto) if texto else "null"
-    components.html(
-        f"""
-        <div style="display:flex;justify-content:center;align-items:center;height:108px;">
-          <svg id="cara" width="96" height="96" viewBox="0 0 100 100">
-            <defs>
-              <radialGradient id="brilloAzul" cx="35%" cy="30%" r="70%">
-                <stop offset="0%" stop-color="#64b5f6"/>
-                <stop offset="55%" stop-color="#1e88e5"/>
-                <stop offset="100%" stop-color="#0d47a1"/>
-              </radialGradient>
-            </defs>
-            <circle cx="50" cy="50" r="46" fill="url(#brilloAzul)"/>
-            <circle cx="34" cy="42" r="7" fill="#ffffff"/>
-            <circle cx="66" cy="42" r="7" fill="#ffffff"/>
-            <ellipse id="boca" cx="50" cy="66" rx="14" ry="4" fill="#ffffff"/>
-          </svg>
-        </div>
-        <style>
-          #cara.hablando {{
-            filter: drop-shadow(0 0 12px #42a5f5);
-          }}
-          #cara.hablando #boca {{
-            animation: moverBoca 0.16s ease-in-out infinite alternate;
-          }}
-          @keyframes moverBoca {{
-            0% {{ ry: 3px; rx: 14px; }}
-            100% {{ ry: 13px; rx: 11px; }}
-          }}
-        </style>
-        <script>
-        (function () {{
-          const frase = {texto_js};
-          if (!frase) return;
-          const cara = document.getElementById("cara");
-          const boca = document.getElementById("boca");
-          let reloj = null;
-          function prender() {{
-            cara.classList.add("hablando");
-            if (!reloj) {{
-              let abierta = false;
-              reloj = setInterval(() => {{
-                abierta = !abierta;
-                boca.setAttribute("ry", abierta ? "13" : "3");
-                boca.setAttribute("rx", abierta ? "11" : "14");
-              }}, 150);
-            }}
-          }}
-          function apagar() {{
-            cara.classList.remove("hablando");
-            if (reloj) {{
-              clearInterval(reloj);
-              reloj = null;
-            }}
-            boca.setAttribute("ry", "4");
-            boca.setAttribute("rx", "14");
-          }}
-          try {{
-            const s = window.parent.speechSynthesis || window.speechSynthesis;
-            s.cancel();
-            const u = new SpeechSynthesisUtterance(frase);
-            u.lang = "es-AR";
-            u.rate = 1.0;
-            u.onstart = prender;
-            u.onboundary = prender;
-            u.onend = apagar;
-            u.onerror = apagar;
-            s.speak(u);
-          }} catch (e) {{
-            apagar();
-          }}
-        }})();
-        </script>
-        """,
-        height=112,
-    )
+
+def separar_emocion(texto):
+    bruto = str(texto or "")
+    match = re.match(r"^\s*\[EMOCION:\s*([a-z]+)\s*\]\s*", bruto, flags=re.I)
+    if match and match.group(1).lower() in EMOCIONES:
+        return match.group(1).lower(), bruto[match.end():].strip()
+    return "feliz", bruto.strip()
+
+
+def mostrar_cara_verity(texto=None, emocion="feliz"):
+    emo = emocion if emocion in EMOCIONES else "feliz"
+    partes = [
+        '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:126px;">',
+        '<svg id="cara" width="100" height="100" viewBox="0 0 100 100">',
+        "<defs>",
+        '<radialGradient id="brilloAzul" cx="35%" cy="30%" r="70%">',
+        '<stop offset="0%" stop-color="#64b5f6"/>',
+        '<stop offset="55%" stop-color="#1e88e5"/>',
+        '<stop offset="100%" stop-color="#0d47a1"/>',
+        "</radialGradient>",
+        "</defs>",
+        '<circle cx="50" cy="50" r="46" fill="url(#brilloAzul)"/>',
+        '<line id="cejaIzq" x1="25" y1="24" x2="43" y2="24" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" opacity="0"/>',
+        '<line id="cejaDer" x1="57" y1="24" x2="75" y2="24" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" opacity="0"/>',
+        '<ellipse id="ojoIzq" cx="35" cy="40" rx="6" ry="11" fill="#ffffff"/>',
+        '<ellipse id="ojoDer" cx="65" cy="40" rx="6" ry="11" fill="#ffffff"/>',
+        '<path id="bocaLinea" d="M 26 58 Q 50 84 74 58" stroke="#ffffff" stroke-width="6" stroke-linecap="round" fill="none"/>',
+        '<ellipse id="bocaHabla" cx="50" cy="66" rx="14" ry="5" fill="#ffffff" opacity="0"/>',
+        "</svg>",
+        '<span id="etiquetaEmo" style="font-family:sans-serif;font-size:12px;color:#64b5f6;margin-top:2px;"></span>',
+        "</div>",
+        "<style>#cara.hablando{filter:drop-shadow(0 0 12px #42a5f5);}</style>",
+        "<script>",
+        "(function () {",
+        "  const frase = " + (json.dumps(texto) if texto else "null") + ";",
+        "  const emocion = " + json.dumps(emo) + ";",
+        '  const cara = document.getElementById("cara");',
+        '  const cejaIzq = document.getElementById("cejaIzq");',
+        '  const cejaDer = document.getElementById("cejaDer");',
+        '  const ojoIzq = document.getElementById("ojoIzq");',
+        '  const ojoDer = document.getElementById("ojoDer");',
+        '  const bocaLinea = document.getElementById("bocaLinea");',
+        '  const bocaHabla = document.getElementById("bocaHabla");',
+        '  const etiqueta = document.getElementById("etiquetaEmo");',
+        "  const gestos = {",
+        '    feliz: { op: 0, ci:, cd:, rx: 6, ry: 11, d: "M 26 58 Q 50 84 74 58", n: "Feliz" },',
+        '    pensando: { op: 1, ci:, cd:, rx: 6, ry: 7.5, d: "M 34 66 Q 50 63 66 66", n: "Pensando" },',
+        '    sorprendida: { op: 1, ci:, cd:, rx: 7.5, ry: 12.5, d: "M 42 66 A 8 9 0 1 0 58 66 A 8 9 0 1 0 42 66", n: "Sorprendida" },',
+        '    triste: { op: 1, ci:, cd:, rx: 6, ry: 8.5, d: "M 30 74 Q 50 56 70 74", n: "Triste" },',
+        '    enojada: { op: 1, ci:, cd:, rx: 6, ry: 6.5, d: "M 30 71 Q 50 59 70 71", n: "Enojada" }',
+        "  };",
+        "  const g = gestos[emocion] || gestos.feliz;",
+        '  cejaIzq.setAttribute("opacity", g.op);',
+        '  cejaDer.setAttribute("opacity", g.op);',
+        '  ["x1", "y1", "x2", "y2"].forEach(function (k, i) {',
+        "    cejaIzq.setAttribute(k, g.ci[i]);",
+        "    cejaDer.setAttribute(k, g.cd[i]);",
+        "  });",
+        '  ojoIzq.setAttribute("rx", g.rx);',
+        '  ojoIzq.setAttribute("ry", g.ry);',
+        '  ojoDer.setAttribute("rx", g.rx);',
+        '  ojoDer.setAttribute("ry", g.ry);',
+        '  bocaLinea.setAttribute("d", g.d);',
+        "  etiqueta.textContent = g.n;",
+        "  if (!frase) return;",
+        "  let reloj = null;",
+        "  function prender() {",
+        '    cara.classList.add("hablando");',
+        '    bocaLinea.setAttribute("opacity", "0");',
+        '    bocaHabla.setAttribute("opacity", "1");',
+        "    if (!reloj) {",
+        "      let abierta = false;",
+        "      reloj = setInterval(function () {",
+        "        abierta = !abierta;",
+        '        bocaHabla.setAttribute("ry", abierta ? "13" : "3");',
+        '        bocaHabla.setAttribute("rx", abierta ? "11" : "15");',
+        "      }, 145);",
+        "    }",
+        "  }",
+        "  function apagar() {",
+        '    cara.classList.remove("hablando");',
+        "    if (reloj) { clearInterval(reloj); reloj = null; }",
+        '    bocaHabla.setAttribute("opacity", "0");',
+        '    bocaLinea.setAttribute("opacity", "1");',
+        "  }",
+        "  try {",
+        "    const s = window.parent.speechSynthesis || window.speechSynthesis;",
+        "    s.cancel();",
+        "    const u = new SpeechSynthesisUtterance(frase);",
+        '    const voces = s.getVoices ? s.getVoices() : [];',
+        '    const elegida = voces.find(function (v) { return /es/i.test(v.lang) && /google|sabina|helena|paloma|elena/i.test(v.name); }) || voces.find(function (v) { return /es/i.test(v.lang); });',
+        "    if (elegida) u.voice = elegida;",
+        '    u.lang = "es-AR";',
+        "    u.pitch = 1.32;",
+        "    u.rate = 1.08;",
+        "    u.onstart = prender;",
+        "    u.onboundary = prender;",
+        "    u.onend = apagar;",
+        "    u.onerror = apagar;",
+        "    s.speak(u);",
+        "  } catch (e) {",
+        "    apagar();",
+        "  }",
+        "})();",
+        "</script>",
+    ]
+    components.html("\n".join(partes), height=130)
+
 
 def limpiar_para_voz(texto):
-    limpio = re.sub(r"```.*?```", "Te dejé el código listo en pantalla.", texto, flags=re.S)
+    _, sin_emo = separar_emocion(texto)
+    limpio = re.sub(r"```.*?```", "Te dejé el código listo en pantalla.", sin_emo, flags=re.S)
     limpio = re.sub(r"[#*_`>]", "", limpio).strip()
     return limpio[:1200]
+
 
 col_reset, col_live = st.columns(2)
 with col_reset:
@@ -124,6 +163,7 @@ with col_reset:
         st.session_state["chat_amable"] = [{"role": "system", "content": instrucciones}]
         st.session_state["ultimo_audio"] = None
         st.session_state["hablar_pendiente"] = ""
+        st.session_state["emocion_actual"] = "feliz"
         st.rerun()
 with col_live:
     modo_live = st.toggle("Modo Live (la IA habla)", value=True)
@@ -148,7 +188,7 @@ for idx, m in enumerate(mensajes[1:]):
                 elif parte.get("type") == "image_url":
                     st.image(parte["image_url"]["url"], width=260)
         elif m["role"] == "assistant":
-            texto = str(contenido or "")
+            emo_msg, texto = separar_emocion(contenido)
             juego = re.search(r"```html\s*(.*?)```", texto, re.S)
             if juego:
                 codigo_html = juego.group(1).strip()
@@ -166,75 +206,5 @@ for idx, m in enumerate(mensajes[1:]):
             else:
                 st.write(texto)
             if st.button("Escuchar", key=f"voz_{idx}"):
-                texto_para_hablar = limpiar_para_voz(texto)
-        else:
-            st.write(str(contenido or ""))
-
-mostrar_cara_azul(texto_para_hablar)
-
-if modo_live:
-    st.caption("Modo Live activo: grabá tu voz, tocá detener y te contesta hablando.")
-    audio = st.audio_input("Hablar en Live", key="live_mic")
-    foto_subida = st.file_uploader("Mandar una foto", type=["png", "jpg", "jpeg", "webp"])
-else:
-    col_voz, col_foto = st.columns(2)
-    with col_voz:
-        audio = st.audio_input("Grabar mensaje de voz")
-    with col_foto:
-        foto_subida = st.file_uploader("Mandar una foto", type=["png", "jpg", "jpeg", "webp"])
-
-texto_escrito = st.chat_input("Escribí tu mensaje o pedí un videojuego")
-pedido = texto_escrito
-
-if not pedido and audio is not None:
-    audio_bytes = audio.getvalue()
-    if audio_bytes != st.session_state["ultimo_audio"]:
-        st.session_state["ultimo_audio"] = audio_bytes
-        try:
-            transcripcion = cli.audio.transcriptions.create(
-                file=(audio.name or "voz.wav", audio_bytes),
-                model="whisper-large-v3-turbo",
-            )
-            pedido = (transcripcion.text or "").strip()
-        except Exception as err:
-            st.error(f"No se pudo leer el audio ({type(err).__name__}): {err}")
-
-if pedido or foto_subida is not None:
-    if foto_subida is not None and (pedido or texto_escrito is not None):
-        mime = foto_subida.type or "image/jpeg"
-        b64 = base64.b64encode(foto_subida.getvalue()).decode("utf-8")
-        data_url = f"data:{mime};base64,{b64}"
-        texto_foto = pedido or "Describí esta foto y ayudame con lo que se ve."
-        mensajes.append(
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": texto_foto},
-                    {"type": "image_url", "image_url": {"url": data_url}},
-                ],
-            }
-        )
-        modelo = "qwen/qwen3.8-27b"
-    elif pedido:
-        mensajes.append({"role": "user", "content": pedido})
-        modelo = "openai/gpt-oss-20b"
-    else:
-        modelo = None
-
-    if modelo:
-        try:
-            res = cli.chat.completions.create(
-                model=modelo,
-                messages=mensajes,
-                temperature=0.6,
-                max_completion_tokens=4096,
-            )
-            respuesta = (res.choices[0].message.content or "").strip() or "No recibí respuesta. Probá de nuevo."
-            mensajes.append({"role": "assistant", "content": respuesta})
-            if modo_live:
-                st.session_state["hablar_pendiente"] = respuesta
-        except Exception as err:
-            mensajes.pop()
-            st.error(f"Ocurrió un problema ({type(err).__name__}): {err}")
-        else:
-            st.rerun()
+                st.session_state["emocion_actual"] = emo_msg
+                
